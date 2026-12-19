@@ -1,29 +1,32 @@
-"""Inkling 2 Mini (thinkingmachines/Inkling-2-Mini): between-loop readouts.
+"""Inkling 2 Mini (thinkingmachines/Inkling-2-Mini): loop layout, and a reader for the PyTorch route.
 
-NOT YET RUN. Written from the Hugging Face Transformers documentation page for
-``inkling2_loop`` (docs v5.24.1), without access to the weights.
+For work on this model use ``inkling_mlx.py``. This module is the Transformers
+(PyTorch) route. It does not fit on a 48 GB Mac: transformers 5.27.1 expands the
+NVFP4 / MXFP8 expert weights to bfloat16 on load, 52.8 GB for 26.4B parameters.
+It needs an 80 GB GPU. ``load_inkling`` and ``between_loop_report`` have still
+never been run.
 
-What the documentation says, and what it means here:
+Corrected on 2026-12-19 after reading ``modeling_inkling2_loop.py`` and running the
+model through MLX (docs/MAC_LOG.md). The first version of this file assumed the
+residual stream is carried from one pass to the next. It is not:
 
-* 24 layers. Layers 6..17 run ``loop_num_passes`` (3) times, so a token makes
-  6 + 3*12 + 6 = 48 layer visits. Config: ``loop_layer_index_start=6``,
-  ``loop_layer_index_end=18``, ``loop_num_passes=3``.
-* ``output_hidden_states=True`` returns one entry per layer VISIT (48), which
-  gives the state at every loop boundary without any hooks.
-* Passes are NOT linked only through the residual stream. A learned
-  message-passing mechanism (``loop_gate_rank=64``) mixes the previous pass's
-  residuals into the attention and MoE inputs of each loop layer. So the
-  loop-boundary state is not the whole interface between passes. Any
-  between-loop analysis of this model has to account for that side channel.
-* It is a prelude / looped core / coda model. The plain logit lens on a
-  loop-end state skips the 6 coda layers and should be treated as a rough
-  readout only.
-* Needs a recent Transformers (the docs are v5.24.1). The Ouro card pins
-  transformers<4.56, so use a separate virtual environment for each model.
-* The checkpoint is quantised (NVFP4 / MXFP8) and Transformers dequantises it
-  on load. At bfloat16 that is roughly 53 GB for 26.4B parameters, which will
-  not fit in 48 GB of memory. The documentation gives no memory figure, so
-  check before downloading. The MLX builds fit, but need their own hooks.
+* 24 layers; layers 6..17 run ``loop_num_passes`` (3) times, 48 layer visits.
+* **Every pass restarts from the prelude output** (the state after layer 5).
+* The previous pass reaches the next one only through a message bank: its mid-pass
+  and end-of-pass states, RMS-normed, read by four learned queries per core layer
+  and mixed into the attention and MoE inputs by rank-64 gates (``loop_gate_rank``).
+* Only the last pass's residual stream continues into the 6 coda layers.
+
+So the state at the end of pass 1 or 2 is not an input to the next pass's residual
+stream, and "end minus start" across a pass boundary is not an update of anything.
+``loop_states`` now returns the prelude output as the start of every pass.
+
+``output_hidden_states=True`` returns one entry per layer visit (48) in Transformers.
+In mlx-vlm, ``capture_layer_ids`` at the first visit of passes 2 and 3 returns the
+reset prelude state, not the previous pass's end.
+
+Needs a recent Transformers (5.27.1 here). The Ouro card pins transformers<4.56, so
+each model has its own virtual environment.
 """
 
 from __future__ import annotations
@@ -74,8 +77,9 @@ def loop_states(hidden_states, layout: LoopLayout):
     wrong assumption fails loudly instead of shifting every index by one.
 
     Returns ``(starts, ends)``, each ``[n_passes, batch, seq, d]``.
-    ``starts[p]`` is the input to the first core layer in pass p and
-    ``ends[p]`` is the output of the last core layer in pass p.
+    ``ends[p]`` is the output of the last core layer in pass p. ``starts[p]`` is the
+    input to the first core layer in pass p, which is the prelude output for EVERY
+    pass, because each pass restarts from it.
     """
     n = len(hidden_states)
     if n == layout.n_visits + 1:
@@ -87,7 +91,8 @@ def loop_states(hidden_states, layout: LoopLayout):
             f"expected {layout.n_visits} or {layout.n_visits + 1} hidden states, got {n}"
         )
     ends = torch.stack([out_of(v) for v in layout.pass_end_visits()])
-    starts = torch.stack([out_of(v - 1) for v in layout.pass_start_visits()])
+    prelude = out_of(layout.loop_start - 1)
+    starts = torch.stack([prelude] * layout.n_passes)
     return starts, ends
 
 

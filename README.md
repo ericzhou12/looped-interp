@@ -4,31 +4,39 @@ Interpretability experiments on looped (recurrent-depth) language models: read a
 
 ## Status
 
+As of 2026-12-19. Real-model runs are logged in `docs/MAC_LOG.md`; read `HANDOFF.md` first.
+
 | Part | State |
 | --- | --- |
-| Loop tap, per-loop lens, TopK SAE, causal metrics | Written and tested on a small toy looped model (`pytest`, 8 tests pass) |
-| Ouro loader (`load_ouro`) | Written from the model card. **Never run**: the machine this was built on cannot reach Hugging Face. `verify_handle` checks its assumptions on first load |
-| Inkling 2 Mini reader (`inkling.py`) | Written from the Transformers docs. **Never run**. Reads loop-boundary states from `output_hidden_states`; only the index arithmetic is tested |
-| Results on a real model | None yet |
+| Loop tap, per-loop lens, TopK SAE, causal metrics | Tested on a small toy looped model (`pytest`, 10 tests) |
+| Ouro loader (`load_ouro`) | Runs on Ouro-1.4B (transformers 4.54.1, MPS, float32). `verify_handle` passes |
+| Ouro: published numbers | Decision iteration and loop repair agree with the papers on small samples only. The SAE numbers have not been run |
+| Inkling 2 Mini on PyTorch (`inkling.py`) | Never run. Does not fit a 48 GB Mac (52.8 GB after the loader dequantises) |
+| Inkling 2 Mini on MLX (`inkling_mlx.py`) | Runs on a 48 GB Mac in 18 to 29 GB. Traced forward pass verified exact against the model. Forward-only: no gradients |
+| Inkling 2 Mini: first results | The loop passes a message bank, not a residual; a constant vector in that bank acts as a "final pass" signal. One dataset, small sample |
 
 The toy model is randomly initialised, so its numbers mean nothing. It exists to prove the plumbing.
 
 ## Quick start
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-pytest                                   # toy model, about 10 seconds
-
-pip install -e ".[ouro]"                 # pins transformers==4.54.1, as the Ouro card asks
+# Ouro (PyTorch). Python 3.12; transformers is pinned to 4.54.1, as the Ouro card asks.
+uv venv --python 3.12 .venv-ouro && source .venv-ouro/bin/activate
+uv pip install -e ".[ouro,dev]" pyarrow datasets
+pytest                                   # toy model, under a minute
 python -m looped_interp.cli lens   --model ouro
-python -m looped_interp.cli sae    --model ouro --text-file prompts.txt --features 32768 --k 64 --steps 20000
 python -m looped_interp.cli causal --model ouro
+python scripts/decision_iteration.py --set gsm8k --n 200 --loops 6
+
+# Inkling 2 Mini (MLX, Apple silicon, about 20 GB download). Separate environment.
+uv venv --python 3.12 .venv-inkling && source .venv-inkling/bin/activate
+uv pip install torch mlx mlx-vlm pyarrow && uv pip install -e . --no-deps
+python scripts/inkling_mlx_probe.py      # memory, speed, state capture
+python scripts/inkling_first_look.py --n 60 --out runs/inkling_first_look.json
+python scripts/inkling_pass_counter.py --out runs/inkling_pass_counter.json
 ```
 
-On an Apple-silicon Mac, set `PYTORCH_ENABLE_MPS_FALLBACK=1` if an operation is missing on the GPU backend.
-
-If `load_ouro` raises, it will say which assumption failed. The fix is the three attribute paths in `models.py` (layer list, final norm, output head).
+Run one GPU job at a time on a 48 GB machine. Set `PYTORCH_ENABLE_MPS_FALLBACK=1` for the PyTorch commands.
 
 ## Would an SAE or a lens between each loop work?
 
@@ -57,22 +65,33 @@ So the intuition is right for reading. The open part is making causal claims, si
 
 ```
 src/looped_interp/
-  hooks.py    LoopTap: capture loop starts/ends by counting layer calls; edit loop ends
-  models.py   LoopedHandle, toy model, Ouro loader, verify_handle
-  lens.py     per-loop logits, decision iteration, KL to final, step sizes
-  sae.py      TopK SAE, per-loop standardiser, shared-vs-per-loop FVU matrix
-  causal.py   persistence of an edit, single-loop vs every-loop ablation
-  inkling.py  Inkling 2 Mini loader and between-loop report (unrun; read its docstring first)
-  cli.py      lens / sae / causal commands
-tests/        toy-model tests
-docs/LOG.md   running log of what was built and what to do next
+  hooks.py        LoopTap: capture loop starts/ends by counting layer calls; edit loop ends or updates
+  models.py       LoopedHandle, toy model, Ouro loader and cached greedy decoder, verify_handle
+  lens.py         per-loop logits, decision iteration, KL to final, step sizes
+  sae.py          TopK SAE with the training recipe of Li et al., shared-vs-per-loop FVU matrix
+  causal.py       persistence of an edit (Li et al., Equation 3), single-loop vs every-loop ablation
+  inkling_mlx.py  Inkling 2 Mini on MLX: traced forward pass, message-bank edits, gate tap
+  inkling.py      Inkling 2 Mini on PyTorch: loop layout and reader (never run, needs an 80 GB GPU)
+  cli.py          lens / sae / causal commands
+scripts/
+  decision_iteration.py   Ouro: when is each token decided (Olszowiec et al., Lens 2)
+  cache_updates.py        Ouro: cache per-loop updates on FineWeb-Edu
+  sae_repro.py            Ouro: per-loop and shared SAEs, own vs cross FVU (Li et al., Table 1)
+  inkling_mlx_probe.py    Inkling: memory, speed, state capture
+  inkling_first_look.py   Inkling: what the message channel is worth
+  inkling_pass_counter.py Inkling: the constant "final pass" vector in the message bank
+  inkling_mode_switch.py  Inkling: how that vector acts (dose, layers, gates vs content)
+tests/            toy-model tests
+docs/MAC_LOG.md   every real-model run: command, data, numbers
+docs/LOG.md       log of the earlier cloud session (toy models only)
 ```
 
-## First experiments, in order
+## Experiments, in order
 
-1. `lens` on Ouro-1.4B: check the share of tokens decided at each loop against the roughly 80% at loop 1 reported by [Olszowiec et al.](https://arxiv.org/abs/2610.18127).
-2. `sae` on a few million tokens: reproduce the own-versus-cross FVU gap.
-3. `causal` with SAE decoder directions in place of the top principal direction: reproduce the repair and superadditivity numbers.
-4. Then the open items above, starting with the MLP transcoder.
+The task list and its current state are in `HANDOFF.md`. In short:
 
-The definitions of persistence and superadditivity in `causal.py` are this repo's own and have not been checked against the papers' formulas. Do that before comparing numbers.
+1. Ouro-1.4B: finish reproducing the share of answer tokens decided at loop 1 ([Olszowiec et al.](https://arxiv.org/abs/2610.18127); needs 6 loops and generated answers), then the own-versus-cross SAE FVU, loss recovered, and the repair and superadditivity numbers of [Li et al.](https://arxiv.org/abs/2612.21288).
+2. Inkling 2 Mini: firm up the "final pass" vector in the message bank, then repeat on the base and variable-loop checkpoints, then an SAE on the bank.
+3. The open items above, starting with the MLP transcoder.
+
+`persistence` in `causal.py` follows Li et al.'s Equation 3. `ablation_effects` (superadditivity) is still this repo's own definition and is not comparable with the paper's ratio.

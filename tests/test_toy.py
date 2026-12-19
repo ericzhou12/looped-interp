@@ -92,9 +92,33 @@ def test_inkling_layout_indexing():
         hs = tuple(torch.full((1, 2, 3), float(i)) for i in range(48 + extra))
         starts, ends = loop_states(hs, lay)
         assert ends[:, 0, 0, 0].tolist() == [17.0 + extra, 29.0 + extra, 41.0 + extra]
-        assert starts[:, 0, 0, 0].tolist() == [5.0 + extra, 17.0 + extra, 29.0 + extra]
+        # every pass restarts from the prelude output (the state after layer 5)
+        assert starts[:, 0, 0, 0].tolist() == [5.0 + extra] * 3
     try:
         loop_states(tuple(torch.zeros(1) for _ in range(24)), lay)
         assert False
     except ValueError:
         pass
+
+
+def test_update_fn_identity_and_zero():
+    h = load_toy()
+    clean, ctap = LoopTap.run(h, _ids())
+    same, _ = LoopTap.run(h, _ids(), update_fn=lambda i, u: u.clone())
+    assert torch.allclose(clean, same, atol=1e-5)
+    # the update handed to update_fn is loop output minus loop input
+    seen = []
+    LoopTap.run(h, _ids(), update_fn=lambda i, u: seen.append(u.clone()))
+    assert torch.allclose(torch.stack(seen), ctap.stacked_updates(), atol=1e-5)
+    # zeroing every update leaves the state at the embeddings, so every loop ends where it started
+    _, ztap = LoopTap.run(h, _ids(), update_fn=lambda i, u: torch.zeros_like(u))
+    assert torch.allclose(ztap.ends[-1], ztap.starts[0], atol=1e-6)
+
+
+def test_sae_aux_loss_and_callable_data():
+    g = torch.Generator().manual_seed(0)
+    x = torch.randn(3000, 16, generator=g)
+    # dead_after=0 marks every feature that did not fire in the last batch as dead, so the aux path runs
+    sae = train_sae(lambda b: x[torch.randint(0, 3000, (b,))], n_features=64, k=4, steps=60, batch=256,
+                    lr=1e-3, dead_after=0)
+    assert torch.isfinite(sae(x)[0]).all() and 0 < fvu(sae, x) < 1.5

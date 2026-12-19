@@ -1,7 +1,21 @@
 """TopK sparse autoencoder and the shared-versus-per-loop comparison.
 
-Following Li et al. (arXiv 2612.21288), the SAE input is each loop's UPDATE
-(loop end minus loop start), standardised with that loop's own mean and scale.
+The recipe follows Li et al. (arXiv 2612.21288), Section 3.2 and Appendix B:
+
+* Input: each loop's UPDATE (loop output minus loop input), standardised per loop as
+  (U - mean) / s, with s the root-mean-square entry of the centred update.
+* TopK SAE, 32,768 features, K = 64, decoder columns rescaled to unit norm after every
+  step, encoder initialised as the transpose of a random decoder.
+* Adam (0.9, 0.999), learning rate 2e-4, batches of 4,096, linear warm-up over the
+  first 1,000 steps, linear decay to zero over the last 20% of steps, gradients
+  clipped to norm 1.
+* Loss: squared reconstruction error divided by the batch variance, plus 1/32 times
+  an auxiliary loss in which features that have not fired for 5M training vectors
+  reconstruct the remaining error from their 512 largest pre-activations.
+
+One difference: the encoder here reads ``x - b_dec`` (as in Gao et al., which the
+paper cites), where the paper's Equation 2 writes ``W_enc x + b_enc``. The two are
+the same model with a shifted encoder bias.
 """
 
 from __future__ import annotations
@@ -20,7 +34,7 @@ class Standardizer:
     @classmethod
     def fit(cls, x: torch.Tensor) -> "Standardizer":
         mean = x.mean(0)
-        scale = (x - mean).norm(dim=-1).mean().clamp_min(1e-8) / x.shape[-1] ** 0.5
+        scale = (x - mean).pow(2).mean().sqrt().clamp_min(1e-8)   # root-mean-square entry
         return cls(mean, scale)
 
     def __call__(self, x):
@@ -38,16 +52,24 @@ class TopKSAE(nn.Module):
         self.enc = nn.Linear(d_in, n_features)
         self.dec = nn.Linear(n_features, d_in, bias=False)
         with torch.no_grad():
-            self.dec.weight.copy_(self.enc.weight.t())
+            # random unit-norm decoder; the encoder starts as its transpose
             self.normalise_decoder()
+            self.enc.weight.copy_(self.dec.weight.t())
+            self.enc.bias.zero_()
 
     @torch.no_grad()
     def normalise_decoder(self):
         self.dec.weight.div_(self.dec.weight.norm(dim=0, keepdim=True).clamp_min(1e-8))
 
+    def pre_acts(self, x):
+        return self.enc(x - self.b_dec)
+
     def encode(self, x):
-        pre = self.enc(x - self.b_dec)
-        vals, idx = pre.topk(self.k, dim=-1)
+        return self._topk(self.pre_acts(x), self.k)
+
+    @staticmethod
+    def _topk(pre, k):
+        vals, idx = pre.topk(k, dim=-1)
         return torch.zeros_like(pre).scatter_(-1, idx, vals.relu())
 
     def decode(self, f):
@@ -68,31 +90,80 @@ def fvu(sae: TopKSAE, x: torch.Tensor) -> float:
 
 
 def train_sae(
-    x: torch.Tensor,
+    x,
     n_features: int = 4096,
     k: int = 32,
     steps: int = 2000,
     batch: int = 2048,
-    lr: float = 3e-4,
+    lr: float = 2e-4,
     seed: int = 0,
     device: str | None = None,
+    warmup: int = 1000,
+    decay_frac: float = 0.2,
+    aux_k: int = 512,
+    aux_weight: float = 1 / 32,
+    dead_after: int = 5_000_000,
+    log_every: int = 0,
 ) -> TopKSAE:
-    """x: [n_samples, d], already standardised."""
+    """Train a TopK SAE on already standardised vectors.
+
+    x: a ``[n_samples, d]`` tensor, or a callable ``x(batch_size) -> [batch, d]`` tensor
+    for data that does not fit in memory. Defaults other than size follow Li et al.
+    """
     torch.manual_seed(seed)
-    device = device or x.device
-    sae = TopKSAE(x.shape[-1], n_features, min(k, n_features)).to(device)
+    if callable(x):
+        sample = x
+        first = sample(batch)
+    else:
+        n = x.shape[0]
+        sample = lambda b: x[torch.randint(0, n, (min(b, n),))]
+        first = x[: min(n, 65536)]
+    device = device or first.device
+    sae = TopKSAE(first.shape[-1], n_features, min(k, n_features)).to(device)
     with torch.no_grad():
-        sae.b_dec.copy_(x.mean(0))
-    opt = torch.optim.Adam(sae.parameters(), lr=lr)
-    n = x.shape[0]
-    for _ in range(steps):
-        xb = x[torch.randint(0, n, (min(batch, n),))].to(device).float()
-        recon, _ = sae(xb)
-        loss = (recon - xb).pow(2).mean()
+        sae.b_dec.copy_(first.float().mean(0))
+    opt = torch.optim.Adam(sae.parameters(), lr=lr, betas=(0.9, 0.999))
+    warmup = min(warmup, max(1, steps // 10))
+    decay_start = int(steps * (1 - decay_frac))
+    since_fired = torch.zeros(n_features, device=device)      # training vectors since each feature fired
+    for step in range(steps):
+        scale = min(1.0, (step + 1) / warmup)
+        if step >= decay_start:
+            scale *= max(0.0, (steps - step) / max(1, steps - decay_start))
+        for g in opt.param_groups:
+            g["lr"] = lr * scale
+
+        xb = sample(batch).to(device).float()
+        pre = sae.pre_acts(xb)
+        f = sae._topk(pre, sae.k)
+        recon = sae.decode(f)
+        var = (xb - xb.mean(0)).pow(2).sum().clamp_min(1e-8)
+        loss = (recon - xb).pow(2).sum() / var
+
+        dead = since_fired > dead_after
+        n_dead = int(dead.sum())
+        if n_dead > 0 and aux_weight > 0:
+            # dead features try to explain what the live ones left over
+            err = (xb - recon).detach()
+            pre_dead = pre.masked_fill(~dead, float("-inf"))
+            vals, idx = pre_dead.topk(min(aux_k, n_dead), dim=-1)
+            f_aux = torch.zeros_like(pre).scatter_(-1, idx, vals.relu())
+            aux = (sae.dec(f_aux) - err).pow(2).sum() / (err - err.mean(0)).pow(2).sum().clamp_min(1e-8)
+            if torch.isfinite(aux):
+                loss = loss + aux_weight * aux
+
         opt.zero_grad()
         loss.backward()
+        torch.nn.utils.clip_grad_norm_(sae.parameters(), 1.0)
         opt.step()
         sae.normalise_decoder()
+        with torch.no_grad():
+            fired = (f > 0).any(0)
+            since_fired += xb.shape[0]
+            since_fired[fired] = 0
+        if log_every and (step + 1) % log_every == 0:
+            print(f"  sae step {step + 1}/{steps}  loss {loss.item():.4f}  dead {n_dead}", flush=True)
+    sae.n_dead_at_end = int((since_fired > dead_after).sum())
     return sae.eval()
 
 

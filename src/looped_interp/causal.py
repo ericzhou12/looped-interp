@@ -1,9 +1,19 @@
 """Causal tests: does an edit to the loop state survive the next loop?
 
-The definitions here are ours. They are meant to measure the same thing as the
-"loop repair" result in Li et al. (arXiv 2612.21288) and the edit-survival
-result in Wang and Reid (arXiv 2609.01924), but they have not been checked
-against those papers' exact formulas.
+``persistence`` follows Li et al. (arXiv 2612.21288), Section 3.4, Equation 3:
+
+    pi_k = <delta h_{k+1}, p> / |p|^2        (inner product and norm summed over positions)
+
+where p is the change the edit makes to the OUTGOING state of loop k and
+delta h_{k+1} is the change of the next loop's outgoing state. In Ouro the
+outgoing state is taken after the RMSNorm that ends every loop, which is what
+``handle.state`` returns. The edit itself is made to the loop's raw output
+(before that norm), as in the paper, where removals are subtracted from the
+update U_k = C(h_{k-1}) - h_{k-1}.
+
+``ablation_effects`` is still this repo's own definition: it scores KL to the
+clean output over all positions, whereas the paper's superadditivity ratio uses
+the rise in next-token loss after concept tokens.
 """
 
 from __future__ import annotations
@@ -30,8 +40,8 @@ def persistence(handle, input_ids, direction: torch.Tensor, loop: int = 0) -> fl
         raise ValueError("need a loop after the edited one")
     _, clean = LoopTap.run(handle, input_ids)
     _, edited = LoopTap.run(handle, input_ids, edit_fn=at_loops({loop}, project_out(direction)))
-    d_now = (edited.ends[loop] - clean.ends[loop]).float()
-    d_next = (edited.ends[loop + 1] - clean.ends[loop + 1]).float()
+    d_now = (handle.state(edited.ends[loop]) - handle.state(clean.ends[loop])).float()
+    d_next = (handle.state(edited.ends[loop + 1]) - handle.state(clean.ends[loop + 1])).float()
     num = (d_next * d_now).sum()
     den = d_now.pow(2).sum().clamp_min(1e-12)
     return (num / den).item()

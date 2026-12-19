@@ -18,13 +18,29 @@ class LoopedHandle:
     n_loops: int
     tokenizer: Any = None
     name: str = "looped"
+    # Module applied to a loop's output before the NEXT loop reads it, or None if the
+    # next loop reads the output as is. Ouro applies its final norm at every loop
+    # boundary, so for Ouro this is the same module as ``final_norm``.
+    between_loops: Optional[nn.Module] = None
 
     @property
     def device(self):
         return next(self.model.parameters()).device
 
+    def state(self, ends: torch.Tensor) -> torch.Tensor:
+        """Loop-end outputs (what ``LoopTap.ends`` holds) -> the state the next loop reads.
+
+        In Li et al.'s notation for Ouro: ``ends`` is C(h_{k-1}) and this returns
+        h_k = N(C(h_{k-1})). Persistence is defined on h_k, updates on C(h_{k-1}) - h_{k-1}.
+        """
+        return ends if self.between_loops is None else self.between_loops(ends)
+
 
 def pick_device() -> str:
+    import os
+
+    if os.environ.get("LOOPED_INTERP_DEVICE"):          # e.g. "cpu" for dry runs while the GPU is busy
+        return os.environ["LOOPED_INTERP_DEVICE"]
     if torch.cuda.is_available():
         return "cuda"
     if torch.backends.mps.is_available():
@@ -88,25 +104,39 @@ def load_ouro(
 ) -> LoopedHandle:
     """Load an Ouro checkpoint.
 
-    NOT YET RUN: this was written from the model card, without access to the
-    weights. The card asks for transformers<4.56 (4.54.1 recommended) and
-    exposes ``total_ut_steps`` (default 4) and ``early_exit_threshold`` in the
-    config. We keep the threshold at 1.0 so every loop always runs.
+    First run on 2026-12-19 (Ouro-1.4B, transformers 4.54.1, MPS); see docs/MAC_LOG.md.
 
-    The attribute lookup below guesses the usual Hugging Face layout
-    (``model.model.layers``, ``model.model.norm``, ``model.lm_head``). If Ouro's
-    remote code names things differently, ``verify_handle`` will say so; fix the
-    three attribute paths here and nothing else needs to change.
+    What Ouro's modelling code does, which the rest of this repo relies on:
+
+    * ``model.model.layers`` (24 layers) runs ``total_ut_steps`` times. Every loop
+      always runs; nothing is skipped.
+    * ``model.model.norm`` is applied after EVERY loop and the next loop reads the
+      normed state: h_k = N(C(h_{k-1})). So ``LoopTap.ends`` (the last layer's output)
+      is pre-norm, and ``handle.state(ends)`` gives what the next loop reads.
+    * The per-loop readout is ``lm_head(h_k)``, i.e. ``lm_head(norm(ends[k]))``: the
+      norm is applied once, not twice.
+    * ``early_exit_threshold`` only selects WHICH loop's state is read out, per token
+      (first loop where the cumulative exit probability reaches the threshold). At 1.0
+      that is the last loop unless rounding trips it early; ``verify_handle`` checks
+      the output against the last loop's readout.
     """
     from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
     device = device or pick_device()
-    dtype = dtype or (torch.float32 if device == "cpu" else torch.float16)
+    # float32 everywhere: Ouro-1.4B is 5.7 GB in float32. Measured against float32 on MPS
+    # (133 tokens, 2026-12-19): float16 keeps top-1 at 100% with 0.2% state error, bfloat16
+    # (the checkpoint's own dtype) drops top-1 to 97-98.5% with 1.5% state error.
+    dtype = dtype or torch.float32
 
     cfg = AutoConfig.from_pretrained(name, trust_remote_code=True)
     if n_loops is not None:
         cfg.total_ut_steps = n_loops
     cfg.early_exit_threshold = 1.0
+    # Analysis runs are full-sequence forwards and need no KV cache. With the pinned
+    # transformers 4.54.1 the cache also cannot be built: Ouro's
+    # UniversalTransformerCache assigns `self.key_cache`, which is a read-only
+    # property on `Cache` in 4.54/4.55 (see docs/MAC_LOG.md, 2026-12-19).
+    cfg.use_cache = False
     tok = AutoTokenizer.from_pretrained(name, trust_remote_code=True)
     model = AutoModelForCausalLM.from_pretrained(
         name, config=cfg, trust_remote_code=True, torch_dtype=dtype
@@ -121,9 +151,54 @@ def load_ouro(
             "Could not find layers / final norm / lm_head on the Ouro model. "
             "Print the model and update the attribute paths in load_ouro()."
         )
-    handle = LoopedHandle(model, list(layers), norm, head, cfg.total_ut_steps, tok, name)
+    _patch_ouro_cache(model)
+    handle = LoopedHandle(model, list(layers), norm, head, cfg.total_ut_steps, tok, name, between_loops=norm)
     verify_handle(handle)
     return handle
+
+
+def _patch_ouro_cache(model) -> None:
+    """Make Ouro's own KV cache usable on transformers 4.54/4.55, the versions its card recommends.
+
+    There ``Cache.key_cache`` / ``value_cache`` are read-only properties and
+    ``Cache.get_mask_sizes`` indexes ``self.layers``, which Ouro's
+    ``UniversalTransformerCache`` leaves empty. We shadow the two properties and add the
+    mask-size method. Checked on 2026-12-19: cached greedy decoding then returns the same
+    tokens as uncached full-sequence decoding (3 GSM8K prompts, 40 tokens each, 6 loops).
+    """
+    import sys
+
+    cache_cls = getattr(sys.modules.get(type(model).__module__), "UniversalTransformerCache", None)
+    if cache_cls is None or getattr(cache_cls, "_looped_interp_patched", False):
+        return
+    for name in ("key_cache", "value_cache"):
+        if isinstance(getattr(cache_cls, name, None), property):
+            setattr(cache_cls, name, None)
+
+    def get_mask_sizes(self, cache_position, layer_idx=0):
+        return self.get_seq_length(layer_idx) + cache_position.shape[0], 0
+
+    cache_cls.get_mask_sizes = get_mask_sizes
+    cache_cls._looped_interp_patched = True
+
+
+@torch.no_grad()
+def ouro_greedy(handle: LoopedHandle, input_ids: torch.Tensor, max_new_tokens: int, stop_ids=()) -> torch.Tensor:
+    """Greedy decoding with Ouro's KV cache, one sequence. Returns prompt + answer ids."""
+    import sys
+
+    m = handle.model
+    cache_cls = sys.modules[type(m).__module__].UniversalTransformerCache
+    cache = cache_cls(m.config.num_hidden_layers * m.config.total_ut_steps)
+    out = m(input_ids, past_key_values=cache, use_cache=True)
+    new = []
+    for _ in range(max_new_tokens):
+        nxt = out.logits[0, -1].argmax().item()
+        new.append(nxt)
+        if nxt in stop_ids:
+            break
+        out = m(torch.tensor([[nxt]], device=input_ids.device), past_key_values=cache, use_cache=True)
+    return torch.cat([input_ids, torch.tensor([new], device=input_ids.device)], dim=1)
 
 
 @torch.no_grad()
@@ -132,10 +207,13 @@ def verify_handle(handle: LoopedHandle, atol: float = 1e-2) -> None:
 
     1. The layer list is called exactly ``n_loops`` times per forward pass.
     2. ``unembed(final_norm(last loop end))`` reproduces the model's own logits.
+    3. Each loop reads ``handle.state(previous loop end)``: nothing else happens
+       between two loops.
 
     If (2) fails, the model does something between the last loop and the head
-    that we are not modelling (Ouro may apply its norm at every loop boundary,
-    for example), and the per-loop lens needs adjusting before you trust it.
+    that we are not modelling, and the per-loop lens needs adjusting before you
+    trust it. If (3) fails, ``between_loops`` is wrong and updates, persistence
+    and edits are all measured against the wrong state.
     """
     from .hooks import LoopTap
 
@@ -152,3 +230,10 @@ def verify_handle(handle: LoopedHandle, atol: float = 1e-2) -> None:
             f"{handle.name}: final-loop readout differs from the model's logits by {err:.3g}. "
             "The lens does not match how this model reads out its state."
         )
+    for t in range(tap.n_loops - 1):
+        gap = (tap.starts[t + 1].float() - handle.state(tap.ends[t]).float()).abs().max().item()
+        if gap > atol:
+            raise RuntimeError(
+                f"{handle.name}: loop {t + 1} does not start from handle.state(end of loop {t}) "
+                f"(max difference {gap:.3g}). Check LoopedHandle.between_loops."
+            )

@@ -24,6 +24,9 @@ from torch import nn
 
 # edit_fn(loop_index, state) -> new state, or None to leave it unchanged.
 EditFn = Callable[[int, torch.Tensor], Optional[torch.Tensor]]
+# update_fn(loop_index, update) -> new update, or None. The update is what the loop
+# added to its input: loop output minus loop input (U_k in Li et al.).
+UpdateFn = Callable[[int, torch.Tensor], Optional[torch.Tensor]]
 
 
 def _first_tensor(x):
@@ -43,12 +46,20 @@ class LoopTap:
         will read. Loop indices start at 0.
     store:
         Keep the captured states. Turn off when you only want to edit.
+    update_fn:
+        Called at the end of every loop with ``(loop_index, update)``, where the
+        update is the loop's output minus its input. Return a tensor to replace the
+        update (the loop's output becomes input + new update). Runs before ``edit_fn``.
+        Use it to splice in SAE reconstructions or to remove features from an update.
     """
 
-    def __init__(self, layers, edit_fn: Optional[EditFn] = None, store: bool = True):
+    def __init__(self, layers, edit_fn: Optional[EditFn] = None, store: bool = True,
+                 update_fn: Optional[UpdateFn] = None):
         self.layers = list(layers)
         self.edit_fn = edit_fn
+        self.update_fn = update_fn
         self.store = store
+        self._cur_start = None
         self.starts: list[torch.Tensor] = []
         self.ends: list[torch.Tensor] = []
         self._n_end = 0
@@ -56,17 +67,24 @@ class LoopTap:
 
     # -- hook plumbing -----------------------------------------------------
     def _pre(self, module, args, kwargs):
+        x = args[0] if args else kwargs.get("hidden_states")
+        self._cur_start = x
         if self.store:
-            x = args[0] if args else kwargs.get("hidden_states")
             self.starts.append(x.detach())
 
     def _post(self, module, args, output):
         idx = self._n_end
         self._n_end += 1
         state = _first_tensor(output)
-        new = self.edit_fn(idx, state) if self.edit_fn is not None else None
-        if new is not None:
-            state = new
+        new = None
+        if self.update_fn is not None:
+            new_update = self.update_fn(idx, state - self._cur_start)
+            if new_update is not None:
+                new = state = self._cur_start + new_update.to(state.dtype)
+        if self.edit_fn is not None:
+            edited = self.edit_fn(idx, state)
+            if edited is not None:
+                new = state = edited
         if self.store:
             # Stored AFTER the edit: this is what the next loop actually reads.
             self.ends.append(state.detach())
@@ -114,9 +132,10 @@ class LoopTap:
 
     @staticmethod
     @torch.no_grad()
-    def run(handle, input_ids, edit_fn: Optional[EditFn] = None, **fwd):
+    def run(handle, input_ids, edit_fn: Optional[EditFn] = None, update_fn: Optional[UpdateFn] = None,
+            store: bool = True, **fwd):
         """One forward pass. Returns ``(logits, tap)`` with the states filled in."""
-        with LoopTap(handle.layers, edit_fn=edit_fn) as tap:
+        with LoopTap(handle.layers, edit_fn=edit_fn, update_fn=update_fn, store=store) as tap:
             out = handle.model(input_ids, **fwd)
         logits = out.logits if hasattr(out, "logits") else out
         return logits, tap
