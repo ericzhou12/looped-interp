@@ -99,4 +99,4 @@ A survey of the field as of 18 December 2026 is in the Claude doc "Interpretabil
 
 ## Who else is touching this repo
 
-A cloud session runs up to six toy-model rounds until about 10:20 Alaska time on 2026-12-19, pushing to `main` and writing `docs/LOG.md`. It adds new files for toy training and may add a transcoder module. Pull before you start and before you push; if it has added a transcoder, build on it instead of writing a second one.
+Nobody. The cloud session that wrote this stopped on 2026-12-19 and runs no scheduled work. `docs/LOG.md` is its log up to that point; keep your own in `docs/MAC_LOG.md`.
