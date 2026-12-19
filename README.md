@@ -6,8 +6,9 @@ Interpretability experiments on looped (recurrent-depth) language models: read a
 
 | Part | State |
 | --- | --- |
-| Loop tap, per-loop lens, TopK SAE, causal metrics | Written and tested on a small toy looped model (`pytest`, 7 tests pass) |
+| Loop tap, per-loop lens, TopK SAE, causal metrics | Written and tested on a small toy looped model (`pytest`, 8 tests pass) |
 | Ouro loader (`load_ouro`) | Written from the model card. **Never run**: the machine this was built on cannot reach Hugging Face. `verify_handle` checks its assumptions on first load |
+| Inkling 2 Mini reader (`inkling.py`) | Written from the Transformers docs. **Never run**. Reads loop-boundary states from `output_hidden_states`; only the index arithmetic is tested |
 | Results on a real model | None yet |
 
 The toy model is randomly initialised, so its numbers mean nothing. It exists to prove the plumbing.
@@ -61,6 +62,7 @@ src/looped_interp/
   lens.py     per-loop logits, decision iteration, KL to final, step sizes
   sae.py      TopK SAE, per-loop standardiser, shared-vs-per-loop FVU matrix
   causal.py   persistence of an edit, single-loop vs every-loop ablation
+  inkling.py  Inkling 2 Mini loader and between-loop report (unrun; read its docstring first)
   cli.py      lens / sae / causal commands
 tests/        toy-model tests
 docs/LOG.md   running log of what was built and what to do next

@@ -78,3 +78,23 @@ def test_causal_metrics_run():
     assert -1.5 < p < 1.5
     eff = ablation_effects(h, _ids(), d)
     assert len(eff["single_loop_kl"]) == 4 and eff["all_loops_kl"] > 0
+
+
+def test_inkling_layout_indexing():
+    from looped_interp.inkling import LoopLayout, loop_states
+
+    lay = LoopLayout()
+    assert lay.n_visits == 48
+    assert lay.pass_start_visits() == [6, 18, 30]
+    assert lay.pass_end_visits() == [17, 29, 41]
+    # hidden state i is filled with the value i, so indices can be read back
+    for extra in (0, 1):  # without / with an embeddings entry first
+        hs = tuple(torch.full((1, 2, 3), float(i)) for i in range(48 + extra))
+        starts, ends = loop_states(hs, lay)
+        assert ends[:, 0, 0, 0].tolist() == [17.0 + extra, 29.0 + extra, 41.0 + extra]
+        assert starts[:, 0, 0, 0].tolist() == [5.0 + extra, 17.0 + extra, 29.0 + extra]
+    try:
+        loop_states(tuple(torch.zeros(1) for _ in range(24)), lay)
+        assert False
+    except ValueError:
+        pass
