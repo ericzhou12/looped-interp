@@ -1,0 +1,21 @@
+# Build log
+
+Newest entry first. Each overnight check-in adds one entry: what was built, what was measured, what looks most worth doing next.
+
+## Constraints of the build machine
+
+- 2 CPU cores, no GPU.
+- Cannot reach Hugging Face, so no real model weights. Everything here is tested on toy models only.
+- Not connected to GitHub (sign-in token invalid), so the repo is a local git repository delivered as a zip.
+
+## 2026-12-19, initial scaffold
+
+Built: loop tap, per-loop lens, TopK SAE with shared-vs-per-loop comparison, persistence and ablation metrics, CLI, Ouro loader (unrun), 7 tests.
+
+Sanity check on the untrained toy model: persistence of an edit is about 1.0 at every loop. Expected: a randomly initialised residual network has no reason to repair anything. This is the null result to compare a trained looped model against.
+
+Next:
+
+1. Train a small looped model on a task with known intermediate variables, so the pipeline has something real to find without needing Ouro.
+2. Add an MLP transcoder.
+3. Add a Huginn-style re-read toy (input re-injected every loop) to compare against the carry loop.
