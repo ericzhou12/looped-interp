@@ -145,7 +145,7 @@ Command: `caffeinate`-wrapped `python scripts/inkling_pass_counter.py --varloop 
 
 Model `thinkingmachines/TML-d24-varloop-research`: the same architecture, trained with 1 to 5 passes (sampled 1:2:6:2:1) and post-trained at 3. Loaded through `inkling_mlx.load_varloop`, this repo's workaround for mlx-vlm's refusal of `is_varloop` configs; its 3-pass loss (2.326) matches Inkling 2 Mini's on the same passages (2.320), which is the evidence that the workaround loads it correctly. Data and method as in the Inkling 2 Mini pass-counter entry: the same 20 calibration and 40 held-out WikiText passages (8,318 tokens). 177 s.
 
-Prediction made before the run (HANDOFF.md): a model trained at varying depth cannot know which pass is its last, so it should have no final-pass vector and its pass-end states should look alike.
+Prediction made before the run: a model trained at varying depth cannot know which pass is its last, so it should have no final-pass vector and its pass-end states should look alike.
 
 | Condition | Variable-loop | Inkling 2 Mini (fixed 3 passes) |
 | --- | --- | --- |

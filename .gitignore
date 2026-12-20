@@ -7,3 +7,7 @@ runs/
 *.pt
 *.safetensors
 .DS_Store
+
+# local working notes, kept out of the repo
+CLAUDE.md
+HANDOFF.md

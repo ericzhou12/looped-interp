@@ -4,16 +4,16 @@ Interpretability experiments on looped (recurrent-depth) language models: read a
 
 ## Status
 
-As of 2026-12-19. Real-model runs are logged in `docs/MAC_LOG.md`; read `HANDOFF.md` first.
+As of 2026-12-19. Every real-model run is logged in `docs/MAC_LOG.md` with its command, data and numbers.
 
 | Part | State |
 | --- | --- |
 | Loop tap, per-loop lens, TopK SAE, causal metrics | Tested on a small toy looped model (`pytest`, 10 tests) |
 | Ouro loader (`load_ouro`) | Runs on Ouro-1.4B (transformers 4.54.1, MPS, float32). `verify_handle` passes |
-| Ouro: published numbers | Decision iteration and loop repair agree with the papers on small samples only. The SAE numbers have not been run |
+| Ouro: published numbers | Decision iteration agrees with the paper on 100 GSM8K problems; loop repair on a sanity check only. The SAE numbers exist at pilot scale only (a quarter of the paper's data, 2,048 to 8,192 features): cross-loop FVU exceeds own-loop FVU as published, but the order of shared and per-loop loss recovered is the reverse of the paper's |
 | Inkling 2 Mini on PyTorch (`inkling.py`) | Never run. Does not fit a 48 GB Mac (52.8 GB after the loader dequantises) |
 | Inkling 2 Mini on MLX (`inkling_mlx.py`) | Runs on a 48 GB Mac in 18 to 29 GB. Traced forward pass verified exact against the model. Forward-only: no gradients |
-| Inkling 2 Mini: first results | The loop passes a message bank, not a residual; a constant vector in that bank acts as a "final pass" signal. One dataset, small sample |
+| Inkling 2 Mini: first results | The loop passes a message bank, not a residual; a constant vector in that bank acts as a "final pass" signal, and the vector measured on one kind of text works on others (prose, GSM8K solutions, the model's own answers). Small samples; scored on given text, not by generating |
 
 The toy model is randomly initialised, so its numbers mean nothing. It exists to prove the plumbing.
 
@@ -76,11 +76,16 @@ src/looped_interp/
 scripts/
   decision_iteration.py   Ouro: when is each token decided (Olszowiec et al., Lens 2)
   cache_updates.py        Ouro: cache per-loop updates on FineWeb-Edu
+  cache_updates_docs.py   Ouro: the FineWeb-Edu document reader the cache and loss scripts share
   sae_repro.py            Ouro: per-loop and shared SAEs, own vs cross FVU (Li et al., Table 1)
+  loss_recovered.py       Ouro: loss recovered with SAE reconstructions in place of the updates
   inkling_mlx_probe.py    Inkling: memory, speed, state capture
   inkling_first_look.py   Inkling: what the message channel is worth
   inkling_pass_counter.py Inkling: the constant "final pass" vector in the message bank
   inkling_mode_switch.py  Inkling: how that vector acts (dose, layers, gates vs content)
+  inkling_generate.py     Inkling: greedy answers to GSM8K questions, saved with their token ids
+  inkling_shift_transfer.py  Inkling: does the vector from one dataset work on another
+  inkling_cache_bank.py   Inkling: cache the message bank for SAE training (not yet run)
 tests/            toy-model tests
 docs/MAC_LOG.md   every real-model run: command, data, numbers
 docs/LOG.md       log of the earlier cloud session (toy models only)
@@ -88,9 +93,9 @@ docs/LOG.md       log of the earlier cloud session (toy models only)
 
 ## Experiments, in order
 
-The task list and its current state are in `HANDOFF.md`. In short:
+The plan, in short:
 
-1. Ouro-1.4B: finish reproducing the share of answer tokens decided at loop 1 ([Olszowiec et al.](https://arxiv.org/abs/2610.18127); needs 6 loops and generated answers), then the own-versus-cross SAE FVU, loss recovered, and the repair and superadditivity numbers of [Li et al.](https://arxiv.org/abs/2612.21288).
+1. Ouro-1.4B: the share of answer tokens decided at loop 1 is reproduced on GSM8K ([Olszowiec et al.](https://arxiv.org/abs/2610.18127)); the arithmetic set is not run. Next, the own-versus-cross SAE FVU and loss recovered at the paper's size (pilot scale so far), then the repair and superadditivity numbers of [Li et al.](https://arxiv.org/abs/2612.21288).
 2. Inkling 2 Mini: firm up the "final pass" vector in the message bank, then repeat on the base and variable-loop checkpoints, then an SAE on the bank.
 3. The open items above, starting with the MLP transcoder.
 
