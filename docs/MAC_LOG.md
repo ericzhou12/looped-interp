@@ -10,7 +10,7 @@ In `.venv-ouro`, keep `huggingface-hub<1.0`. Installing `datasets` without that 
 
 **Run one GPU job at a time on this machine.** On 2026-12-19 an Ouro generation job and an Inkling job ran together, the machine went 27 GB into swap, and both stalled (the Ouro job finished fewer than 25 prompts in 27 minutes and was stopped). With MLX, evaluate one forward pass at a time: several passes built into one lazy graph hold all their activations at once.
 
-## 2026-12-19, Ouro-1.4B: SAE pilot at three dictionary sizes (own versus cross FVU)
+## 2026-12-19, Ouro-1.4B: SAE pilot at three dictionary sizes (FVU and loss recovered)
 
 **Pilot scale. Not the paper's setting; do not compare these with 0.262 / 0.500 as if they were a reproduction.**
 
@@ -20,7 +20,7 @@ Commands, for `N` in 2048, 4096, 8192 (the 8,192 run writes to `runs/sae/ouro-1.
     python scripts/sae_repro.py --train runs/cache/ouro-1.4b/pilot_train --heldout runs/cache/ouro-1.4b/pilot_heldout \
         --k 64 --steps 6000 --batch 4096 --features N --out runs/sae/<dir>
 
-Ouro-1.4B, 4 loops, float32. FineWeb-Edu, up to 512 tokens per document, every position kept: 1,002,742 training vectors per loop (2,400 documents), 65,687 held-out vectors per loop (150 documents). TopK SAE, K 64, 6,000 steps of 4,096 vectors (about 24 passes over the data), seed 0, one SAE per loop. The paper uses 32,768 features, 16,000 documents and about 31,100 steps.
+Ouro-1.4B, 4 loops, float32. FineWeb-Edu, up to 512 tokens per document, the first four positions dropped and every other position kept: 1,002,742 training vectors per loop (2,400 documents), 65,687 held-out vectors per loop (150 documents). TopK SAE, K 64, 6,000 steps of 4,096 vectors, seed 0: one SAE per loop (about 24 passes over that loop's data) and one shared SAE on all four loops (about 6 passes). The paper uses 32,768 features, about 4.1M vectors per loop (16,000 documents, half of the positions kept) and about 31,100 steps, which is 32 passes for a per-loop SAE and 8 for the shared one. The pilot therefore has a quarter of the paper's data and a fifth of its training steps.
 
 All three runs trained their four per-loop SAEs and then crashed in the held-out evaluation (`fvu_on` converted an MPS tensor to float64, which MPS does not support). The queue's exit code hid this. Fixed in `sae_repro.py` (sums are now taken on the CPU), and a `--reuse` option was added that loads the saved SAEs; the numbers below come from re-running with `--which per --reuse` on the saved weights at 14:43.
 
@@ -45,9 +45,32 @@ FVU of the SAE trained on the row's loop, evaluated on the column's loop, 8,192 
 - The cross-loop average hides structure. Loop 1 is the odd one out; loops 2 to 4 nearly share a dictionary (0.43 cross against 0.36 own at 8,192 features), and the loop-3 SAE reconstructs loop 4 better than its own loop. The relation is one-way for loop 1: the loop-2 SAE reconstructs loop 1 (0.340) better than its own loop, while the loop-1 SAE fails on loop 2 (0.742). I have not checked whether the paper reports per-pair numbers.
 - Final training-batch losses at 8,192 features: 0.163, 0.331, 0.324, 0.292 for loops 1 to 4. No dead features in any of the twelve SAEs.
 
-Not yet known: why own-loop FVU is 0.32 here against the paper's 0.262. Extrapolating the size trend (about 0.01 per doubling) to 32,768 features gives about 0.30, so size alone does not account for it; the pilot also has far fewer steps and about one-sixth of the documents. Untested.
+Not yet known: why own-loop FVU is 0.32 here against the paper's 0.262. Extrapolating the size trend (about 0.01 per doubling) to 32,768 features gives about 0.30, so size alone does not account for it; the pilot also has a fifth of the training steps and a quarter of the data. Untested.
 
-Pending (started 14:45, logs `runs/queue2.log`, `runs/pilot_sae_shared_N.log`, `runs/pilot_loss_recovered_N.log`): a shared SAE at each size and loss recovered on 100 documents. A 6-document smoke test of `loss_recovered.py` ran without error; its numbers are not a result.
+### Shared SAE and loss recovered (finished 16:12)
+
+Commands, for each size, run one after the other (`runs/queue2.log` records exit code 0 for all six steps):
+
+    python scripts/sae_repro.py <same arguments> --features N --reuse --out runs/sae/<dir>     # reuses the per-loop SAEs, trains the shared one
+    python scripts/loss_recovered.py --sae runs/sae/<dir> --skip 16150 --docs 100
+
+Loss recovered uses 100 FineWeb-Edu documents not used above (43,152 scored tokens, up to 512 per document, first four positions untouched and unscored). All four updates are replaced at once, by SAE reconstructions or by their means, as in the paper.
+
+| Features | Shared SAE, mean FVU | Four per-loop SAEs, mean own FVU | Loss with shared SAE | Loss with per-loop SAEs | Loss recovered, shared | Loss recovered, per-loop |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2,048 | 0.355 | 0.342 | 5.977 | 5.196 | 0.776 | 0.824 |
+| 4,096 | 0.334 | 0.330 | 5.643 | 5.155 | 0.797 | 0.827 |
+| 8,192 | 0.319 | 0.321 | 5.501 | 5.275 | 0.806 | 0.819 |
+| Li et al., 32,768 (full setting) | not reported | 0.262 | not reported | not reported | 0.810 | 0.782 |
+
+Loss of the unmodified model 2.345 nats; with every update replaced by its mean 18.571. Shared-SAE FVU by loop at 8,192 features: 0.204, 0.365, 0.365, 0.342 (per-loop SAEs: 0.199, 0.371, 0.370, 0.344).
+
+- On reconstruction, one shared dictionary matches four per-loop dictionaries of the same size each (four times the capacity) from 4,096 features up, and at 8,192 it is slightly better on loops 2 to 4. This is the paper's "one dictionary serves every iteration" at pilot scale. Caveat: the shared SAE trains on four times as many distinct vectors, which may matter when data is this short.
+- **Disagreement with the paper on loss recovered.** The paper has the shared SAE ahead (0.810 against 0.782). Here the per-loop SAEs are ahead at every size (by 0.048, 0.030, 0.014). The gap halves with each doubling, so the two may cross near the paper's 32,768 features; that is an extrapolation, not a measurement. Also unexplained: our per-loop value (0.82) is above the paper's 0.782 although our dictionaries are 4 to 16 times smaller and reconstruct worse.
+- What was checked: the definition matches the paper's Section 3.2 (all four updates replaced at once, mean-update baseline, first four positions left alone), and the cache drops the first four positions as the paper does. What was not: the paper gives no raw losses for Ouro, so the baseline cannot be compared; there are no error bars here (the script keeps totals, not per-document losses); the paper's ordering has not been tried at the paper's size.
+- Read the loss-recovered scale with care. The mean-update baseline (18.6 nats) is far worse than guessing uniformly (10.8), so 0.8 "recovered" still means the loss more than doubles, from 2.35 to 5.2 to 6.0 nats. These pilot SAEs are not faithful enough to stand in for the model.
+- Per-loop loss recovered does not improve with size (0.824, 0.827, 0.819) although FVU does. Unexplained; it may be noise.
+- Time: shared SAE 417 s, 923 s and 1,867 s for the three sizes; loss recovered about 10 minutes each.
 
 ## 2026-12-19, Inkling 2 Mini: the final-pass vector carries over between datasets
 
