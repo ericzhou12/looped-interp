@@ -1,102 +1,138 @@
 # looped-interp
 
-Interpretability experiments on looped (recurrent-depth) language models: read and edit the state at every loop boundary, train sparse dictionaries on what each loop writes, and test whether an edit survives the next loop.
+Interpretability on looped transformers: language models that run the same layers several times per token.
 
-## Status
+**The question.** When a model loops, does each pass do new work on the same representation, or does it change what the representation is for? And do the usual tools (logit lens, sparse autoencoders, ablations) still give trustworthy answers when the next loop can undo an edit? I am testing this on Ouro-1.4B, which carries its state from loop to loop, and Inkling 2 Mini, which restarts every pass and hands over only a message.
 
-As of 2026-12-19. Every real-model run is logged in `docs/MAC_LOG.md` with its command, data and numbers.
+**First result, preliminary.** In Inkling 2 Mini, much of what separates the third pass from the second is a switch. Adding one constant vector to the message makes a 2-pass run predict almost what the full 3-pass model predicts, and a vector measured on one kind of text works on the others. On Ouro I have reproduced one published result and hit one disagreement at pilot scale ([numbers](#measured-so-far)). [Next](#next): SAEs at full size on Ouro, and generating with the steered 2-pass Inkling.
 
-| Part | State |
-| --- | --- |
-| Loop tap, per-loop lens, TopK SAE, causal metrics | Tested on a small toy looped model (`pytest`, 10 tests) |
-| Ouro loader (`load_ouro`) | Runs on Ouro-1.4B (transformers 4.54.1, MPS, float32). `verify_handle` passes |
-| Ouro: published numbers | Decision iteration agrees with the paper on 100 GSM8K problems; loop repair on a sanity check only. The SAE numbers exist at pilot scale only (a quarter of the paper's data, 2,048 to 8,192 features): cross-loop FVU exceeds own-loop FVU as published, but the order of shared and per-loop loss recovered is the reverse of the paper's |
-| Inkling 2 Mini on PyTorch (`inkling.py`) | Never run. Does not fit a 48 GB Mac (52.8 GB after the loader dequantises) |
-| Inkling 2 Mini on MLX (`inkling_mlx.py`) | Runs on a 48 GB Mac in 18 to 29 GB. Traced forward pass verified exact against the model. Forward-only: no gradients |
-| Inkling 2 Mini: first results | The loop passes a message bank, not a residual; a constant vector in that bank acts as a "final pass" signal, and the vector measured on one kind of text works on others (prose, GSM8K solutions, the model's own answers). Small samples; scored on given text, not by generating |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/final-pass-dark.svg">
+  <img src="docs/figures/final-pass-light.svg" alt="KL divergence from the full 3-pass Inkling 2 Mini on three datasets. Stopping after pass 2 gives 0.52 to 0.62 nats; adding the final-pass vector gives 0.06 to 0.09; a random vector of the same size gives 0.55 to 0.64. A dose-response curve peaks at 1 times the measured vector.">
+</picture>
 
-The toy model is randomly initialised, so its numbers mean nothing. It exists to prove the plumbing.
+<sub>Left three panels: 60 held-out passages per dataset, vector measured on 30 others; open circles use the vectors measured on the other two datasets, and the random row is the mean of 5 vectors of the same norm. Right: 30 held-out WikiText passages. Plotted from the tables in the log entries <a href="docs/MAC_LOG.md#2026-12-19-inkling-2-mini-the-final-pass-vector-carries-over-between-datasets">transfer</a> and <a href="docs/MAC_LOG.md#2026-12-19-inkling-2-mini-how-the-final-pass-vector-acts">how the vector acts</a>.</sub>
 
-## Quick start
+## Measured so far
+
+Everything here is preliminary: small samples, mostly one seed, one laptop, all run on 19 December 2026. Commands, data and full tables are in [docs/MAC_LOG.md](docs/MAC_LOG.md).
+
+| Model | Finding | Numbers | Sample |
+| --- | --- | --- | --- |
+| Inkling 2 Mini | A constant "final pass" vector stands in for most of pass 3 | loss 2.850 after pass 2, **2.380** with the vector, 2.320 for the full model; random vector 2.856 | 40 WikiText passages |
+| Inkling 2 Mini | The vector transfers between datasets | a vector from other text removes **84% to 89%** of the KL to the full model; the dataset's own, 85% to 89% | 3 × 60 passages |
+| Variable-loop checkpoint | A model trained at 1 to 5 passes has no such switch (predicted beforehand) | the vector moves the 2-pass loss by 0.013 nats, against 0.470 in Inkling 2 Mini | 40 WikiText passages |
+| Ouro-1.4B | Most answer tokens are settled at loop 1, as published | **83.9%** here, 85% in [Olszowiec et al.](https://arxiv.org/abs/2610.18127) | 100 GSM8K problems |
+| Ouro-1.4B | Loops 2 to 4 nearly share a dictionary; one trained on loop 1 does not carry over | unexplained variance 0.36 own loop, 0.43 across loops 2 to 4, 0.74 to 0.80 from loop 1 to the others | SAE pilot, 8,192 features |
+| Ouro-1.4B | **Disagrees with the paper**: per-loop SAEs recover more loss than one shared SAE | 0.819 against 0.806 here; 0.782 against 0.810 in [Li et al.](https://arxiv.org/abs/2612.21288) at 32,768 features | same pilot, 100 documents |
+
+What these do not show: the Inkling results are scored on given text, never by generating with the steered model. "Final pass" is my reading of a constant vector that may carry other things. The SAE pilot uses a quarter of the paper's data and a fifth of its training steps, so it is not a failed replication.
+
+## Next
+
+1. **Ouro:** SAEs at the paper's size, to see whether the disagreement survives; then the repair measurements with SAE features.
+2. **Inkling 2 Mini:** generate with the steered 2-pass model; repeat on the base checkpoint; train an SAE on the message.
+3. **MLP transcoder on Ouro.** Li et al. trace the repair of removed features to the looped MLPs. A sparse map from MLP input to MLP output should show which features do the rewriting.
+4. **Features as a monitor.** Do per-loop features catch anything a plain probe misses, and does a monitor built on them survive the repair?
+
+## How the two models loop, and where the tools attach
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/loops-dark.svg">
+  <img src="docs/figures/loops-light.svg" alt="Diagram. Ouro runs the same 24 layers four times, with a norm between loops, and the state is carried round. Inkling 2 Mini runs layers 6 to 17 three times; every pass restarts from the prelude output and receives only a message from the pass before, blended in by gates. Numbered markers show where the tap, lens, SAE, edits and gate recorder attach.">
+</picture>
+
+The difference decides what "between loops" means. In Ouro it is the residual state, normed (N) and fed back in. In Inkling 2 Mini the residual is thrown away after each pass; what crosses is a bank of two vectors per token (the state halfway through the pass and at its end), read by learned queries and mixed in through gates. With the message switched off, every pass repeats pass 1 exactly.
+
+These claims are checked in code. `load_ouro` ends with `verify_handle`, which confirms Ouro's loop count, that the lens reproduces the model's logits at the last loop, and that nothing else happens between loops. For Inkling, `inkling_mlx.verify` compares the traced forward pass with the model's own (maximum logit difference 0.0).
+
+Tool status:
+
+| Tool | Ouro | Inkling 2 Mini |
+| --- | --- | --- |
+| Tap, lens / exit | run | run |
+| SAE | pilot scale | caching script written, not run |
+| Edits | one-passage sanity check of loop repair | run |
+| Gates | does not apply | run |
+
+The Inkling route is MLX and forward-only, so methods that need gradients are out for now. A PyTorch reader (`inkling.py`) exists but has never been run: the weights take 52.8 GB once dequantised.
+
+## The Ouro SAE pilot
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/ouro-dark.svg">
+  <img src="docs/figures/ouro-light.svg" alt="Left: 4 by 4 heatmap of variance unexplained for SAEs trained on one Ouro loop and evaluated on another; the loop 1 SAE fails on loops 2 to 4. Right: loss recovered against dictionary size; per-loop SAEs lead the shared SAE at 2,048 to 8,192 features with a shrinking gap, while the published 32,768-feature result has the shared SAE ahead.">
+</picture>
+
+<sub>One seed, no error bars. FVU on 65,687 held-out vectors per loop; loss recovered on 43,152 tokens from 100 documents. Plotted from <a href="docs/MAC_LOG.md#2026-12-19-ouro-14b-sae-pilot-at-three-dictionary-sizes-fvu-and-loss-recovered">this log entry</a>.</sub>
+
+The gap between per-loop and shared SAEs roughly halves with each doubling (0.048, 0.030, 0.014), so the order may flip near the paper's size. That is an extrapolation. The scale also flatters: with the SAEs spliced in, the loss still more than doubles, from 2.35 to between 5.2 and 6.0 nats.
+
+## Background
+
+- **SAEs.** Li et al. show that one dictionary serves every loop of Ouro about as well as one per loop, and that intervening is harder than reading: remove a concept at loop 1 and only 23% of the removal is left after loop 2, because the next loop writes it back. Ablating at every loop has 3.4 times the effect of the four single-loop ablations combined.
+- **Lenses.** Ouro can be decoded at every loop with its own head. A single lens fitted across a loop boundary fails, so use one per loop ([Wang and Reid](https://arxiv.org/abs/2609.01924)). In Huginn, which re-reads its input every loop, readability depends heavily on the layer and the decoding method ([Lu et al.](https://arxiv.org/abs/2507.02199)).
+- **Inkling 2 Mini.** Goodfire's [early write-up](https://goodfire.com/research/interpreting-inkling-2-mini) noticed the third pass ends in a different kind of state, without interventions. The causal test on the message is what I add.
+
+## Run it
+
+The toy model needs no download and runs on a CPU. It is randomly initialised, so its numbers mean nothing; it exists to test the plumbing.
 
 ```bash
-# Ouro (PyTorch). Python 3.12; transformers is pinned to 4.54.1, as the Ouro card asks.
-uv venv --python 3.12 .venv-ouro && source .venv-ouro/bin/activate
-uv pip install -e ".[ouro,dev]" pyarrow datasets
-pytest                                   # toy model, under a minute
-python -m looped_interp.cli lens   --model ouro
-python -m looped_interp.cli causal --model ouro
-python scripts/decision_iteration.py --set gsm8k --n 200 --loops 6
+pip install -e ".[dev]"
+pytest                                          # 13 tests, a few minutes on 2 cores
+python -m looped_interp.cli lens   --model toy  # also: causal, sae
+```
 
-# Inkling 2 Mini (MLX, Apple silicon, about 20 GB download). Separate environment.
+Real models, each in its own environment because their dependencies conflict. These were run on a 48 GB M5 Pro.
+
+```bash
+# Ouro-1.4B (PyTorch on MPS). transformers is pinned to 4.54.1, as the model card asks.
+uv venv --python 3.12 .venv-ouro && source .venv-ouro/bin/activate
+uv pip install -e ".[ouro,dev]"
+export PYTORCH_ENABLE_MPS_FALLBACK=1
+python -m looped_interp.cli lens --model ouro
+python scripts/decision_iteration.py --set gsm8k --n 100 --loops 6 --max-new-tokens 96
+
+# Inkling 2 Mini (MLX, Apple silicon, about 20 GB download)
 uv venv --python 3.12 .venv-inkling && source .venv-inkling/bin/activate
-uv pip install torch mlx mlx-vlm pyarrow && uv pip install -e . --no-deps
-python scripts/inkling_mlx_probe.py      # memory, speed, state capture
-python scripts/inkling_first_look.py --n 60 --out runs/inkling_first_look.json
+uv pip install torch mlx "mlx-vlm>=0.8.5" pyarrow && uv pip install -e . --no-deps
+python scripts/inkling_mlx_probe.py
 python scripts/inkling_pass_counter.py --out runs/inkling_pass_counter.json
 ```
 
-Run one GPU job at a time on a 48 GB machine. Set `PYTORCH_ENABLE_MPS_FALLBACK=1` for the PyTorch commands.
+The scripts read GSM8K (`openai/gsm8k`) and WikiText-103 (`Salesforce/wikitext`) from the local Hugging Face cache, so download those first. Run one GPU job at a time on a 48 GB machine.
 
-## Would an SAE or a lens between each loop work?
-
-Partly, and the basic version was published on 14 December 2026.
-
-**SAEs.** [Li et al., "Looped Transformers Share One Feature Space and Repair Removed Features"](https://arxiv.org/abs/2612.21288) train TopK SAEs (32,768 features, k=64) on each loop's update in Ouro-1.4B.
-
-- One shared dictionary is about as good as one per loop (loss recovered 0.810 shared, 0.782 per-loop). An SAE trained on one loop still transfers to the others, with error roughly doubling (FVU 0.26 own, 0.50 cross). In a standard model the same transfer mostly fails (0.12 own, 0.74 cross).
-- Reading works. Intervening does not work the naive way: remove a concept at loop 1 and only 23% of the removal is left after loop 2, because the next loop writes it back, mostly through its MLPs. Ablating at every loop has 3.4 times the effect of the single-loop ablations added together.
-
-**Lenses.** A lens with no trained parameters reads Ouro at every loop, because Ouro is trained to predict the next token at each loop. Two limits from earlier work:
-
-- One lens for the whole depth fails across a loop boundary; fit one per loop ([Wang and Reid](https://arxiv.org/abs/2609.01924)).
-- In re-read models such as Huginn the plain lens misleads and states are only readable near the exit ([Lu et al.](https://arxiv.org/abs/2507.02199)).
-
-So the intuition is right for reading. The open part is making causal claims, since every single-loop intervention is partly undone.
-
-## What is still open
-
-1. **Transcoders on the looped MLPs.** The repair runs through the MLPs, and nobody has decomposed them. A transcoder (sparse map from MLP input to MLP output) would show which features do the rewriting.
-2. **Features as a monitor.** No paper tests whether per-loop features detect anything a plain probe misses, or whether a monitor built on them survives the repair effect.
-3. **Other architectures.** Li et al. cover Ouro and a protein model. Huginn (re-read loop) and Inkling 2 Mini (looped mixture-of-experts, open weights) are untouched.
-4. **Replication.** No code link was visible for Li et al., and individual features only partly reproduce across seeds by their own account.
+To redraw the figures: `pip install -e ".[figures]" && python scripts/make_figures.py`. The script reads its numbers from the log's tables, so the plots cannot drift from the log.
 
 ## Layout
 
 ```
 src/looped_interp/
-  hooks.py        LoopTap: capture loop starts/ends by counting layer calls; edit loop ends or updates
-  models.py       LoopedHandle, toy model, Ouro loader and cached greedy decoder, verify_handle
+  hooks.py        LoopTap: record and edit the state at every loop boundary by counting layer calls
+  models.py       toy model, Ouro loader and cached greedy decoder, verify_handle
   lens.py         per-loop logits, decision iteration, KL to final, step sizes
-  sae.py          TopK SAE with the training recipe of Li et al., shared-vs-per-loop FVU matrix
-  causal.py       persistence of an edit (Li et al., Equation 3), single-loop vs every-loop ablation
-  inkling_mlx.py  Inkling 2 Mini on MLX: traced forward pass, message-bank edits, gate tap
-  inkling.py      Inkling 2 Mini on PyTorch: loop layout and reader (never run, needs an 80 GB GPU)
+  sae.py          TopK SAE with the training recipe of Li et al., shared-versus-per-loop comparison
+  causal.py       persistence of an edit (Li et al., Equation 3), single-loop versus every-loop ablation
+  inkling_mlx.py  Inkling 2 Mini on MLX: traced forward pass, message edits, gate recorder
+  inkling.py      Inkling 2 Mini on PyTorch (never run)
   cli.py          lens / sae / causal commands
 scripts/
-  decision_iteration.py   Ouro: when is each token decided (Olszowiec et al., Lens 2)
-  cache_updates.py        Ouro: cache per-loop updates on FineWeb-Edu
-  cache_updates_docs.py   Ouro: the FineWeb-Edu document reader the cache and loss scripts share
-  sae_repro.py            Ouro: per-loop and shared SAEs, own vs cross FVU (Li et al., Table 1)
-  loss_recovered.py       Ouro: loss recovered with SAE reconstructions in place of the updates
-  inkling_mlx_probe.py    Inkling: memory, speed, state capture
-  inkling_first_look.py   Inkling: what the message channel is worth
-  inkling_pass_counter.py Inkling: the constant "final pass" vector in the message bank
-  inkling_mode_switch.py  Inkling: how that vector acts (dose, layers, gates vs content)
-  inkling_generate.py     Inkling: greedy answers to GSM8K questions, saved with their token ids
+  decision_iteration.py      Ouro: when is each token decided
+  cache_updates.py           Ouro: cache per-loop updates on FineWeb-Edu (reader in cache_updates_docs.py)
+  sae_repro.py               Ouro: per-loop and shared SAEs, own versus cross FVU
+  loss_recovered.py          Ouro: loss with SAE reconstructions in place of the updates
+  inkling_mlx_probe.py       Inkling: memory, speed, state capture
+  inkling_first_look.py      Inkling: what the message channel is worth
+  inkling_pass_counter.py    Inkling: the constant "final pass" vector
+  inkling_mode_switch.py     Inkling: how it acts (dose, layers, gates versus content)
+  inkling_generate.py        Inkling: greedy GSM8K answers, input for the transfer test
   inkling_shift_transfer.py  Inkling: does the vector from one dataset work on another
-  inkling_cache_bank.py   Inkling: cache the message bank for SAE training (not yet run)
-tests/            toy-model tests
-docs/MAC_LOG.md   every real-model run: command, data, numbers
-docs/LOG.md       log of the earlier cloud session (toy models only)
+  inkling_cache_bank.py      Inkling: cache the message for SAE training (not run yet)
+  make_figures.py            the figures above
+docs/
+  MAC_LOG.md      every real-model run: command, data, numbers, limits (indexed)
+  LOG.md          build log from before the first real-model run
 ```
 
-## Experiments, in order
-
-The plan, in short:
-
-1. Ouro-1.4B: the share of answer tokens decided at loop 1 is reproduced on GSM8K ([Olszowiec et al.](https://arxiv.org/abs/2610.18127)); the arithmetic set is not run. Next, the own-versus-cross SAE FVU and loss recovered at the paper's size (pilot scale so far), then the repair and superadditivity numbers of [Li et al.](https://arxiv.org/abs/2612.21288).
-2. Inkling 2 Mini: firm up the "final pass" vector in the message bank, then repeat on the base and variable-loop checkpoints, then an SAE on the bank.
-3. The open items above, starting with the MLP transcoder.
-
-`persistence` in `causal.py` follows Li et al.'s Equation 3. `ablation_effects` (superadditivity) is still this repo's own definition and is not comparable with the paper's ratio.
+Raw outputs (`runs/`), activation caches and SAE weights are not in the repo; the log holds the numbers. `ablation_effects` in `causal.py` uses this repo's own definition of superadditivity and is not comparable with the 3.4 above.
