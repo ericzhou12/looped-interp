@@ -2,6 +2,28 @@
 
 Every run on real weights, newest first: command, model, loop count, data, numbers, date. Machine: MacBook Pro M5 Pro, 48 GB (`hw.memsize` 51539607552), macOS 26.6.2. Toy-model numbers do not belong here.
 
+## Index
+
+Entries in the order they appear below, newest first. All were run on 2026-12-19.
+
+| Entry | Model | Result |
+| --- | --- | --- |
+| [SAE pilot at three dictionary sizes](#2026-12-19-ouro-14b-sae-pilot-at-three-dictionary-sizes-fvu-and-loss-recovered) | Ouro-1.4B | A dictionary trained on loop 1 does not carry over, loops 2 to 4 nearly share one; loss-recovered order is the reverse of the published one |
+| [Final-pass vector carries over between datasets](#2026-12-19-inkling-2-mini-the-final-pass-vector-carries-over-between-datasets) | Inkling 2 Mini | A vector measured on other text removes 84% to 89% of the KL to the 3-pass model |
+| [Cost of the full SAE reproduction](#2026-12-19-ouro-14b-how-long-the-sae-reproduction-takes-here) | Ouro-1.4B | About 30 hours of SAE training on this machine, so scaled down to a pilot |
+| [No final-pass switch](#2026-12-19-inkling-variable-loop-checkpoint-no-final-pass-switch) | Inkling variable-loop | The model trained at 1 to 5 passes has no such switch, as predicted before the run |
+| [Decision iteration on GSM8K](#2026-12-19-ouro-14b-decision-iteration-reproduced-on-gsm8k) | Ouro-1.4B | 83.9% of answer tokens decided at loop 1; published value 85% |
+| [How the final-pass vector acts](#2026-12-19-inkling-2-mini-how-the-final-pass-vector-acts) | Inkling 2 Mini | Graded then saturating; acts in the second half of the core, through both gates and message |
+| [Pass-counter result on chat-formatted text](#2026-12-19-inkling-2-mini-the-pass-counter-result-on-chat-formatted-text) | Inkling 2 Mini | KL to the 3-pass model falls from 0.616 to 0.086 |
+| [Is there a pass counter in the message bank?](#2026-12-19-inkling-2-mini-is-there-a-pass-counter-in-the-message-bank) | Inkling 2 Mini | One constant vector recovers 89% of the gain from pass 2 to pass 3 |
+| [First look at the message channel](#2026-12-19-inkling-2-mini-first-look-at-the-message-channel) | Inkling 2 Mini | Looping is worth 0.83 nats here; messages are token-specific |
+| [Does it run on this Mac?](#2026-12-19-inkling-2-mini-does-it-run-on-this-mac) | Inkling 2 Mini | Yes, through MLX: 18.2 GB loaded, forward-only |
+| [Decision iteration, smoke test](#2026-12-19-ouro-14b-decision-iteration-smoke-test-only) | Ouro-1.4B | 8 prompts; superseded by the 100-prompt run |
+| [Loop repair, sanity check](#2026-12-19-ouro-14b-loop-repair-sanity-check-only) | Ouro-1.4B | Same pattern as published, on one passage |
+| [First load](#2026-12-19-ouro-14b-first-load) | Ouro-1.4B | Loader fixes, `verify_handle` passes, number formats compared |
+
+## Machine notes
+
 Two environments: `.venv-ouro` (Python 3.12, torch 2.16.0, transformers 4.54.1, huggingface-hub 0.36.2, datasets 5.0.1) and `.venv-inkling` (Python 3.12, mlx 0.33.0, mlx-vlm 0.8.5, transformers 5.27.1).
 
 In `.venv-ouro`, keep `huggingface-hub<1.0`. Installing `datasets` without that pin upgraded the hub library to 2.8.0 and transformers 4.54.1 stopped importing (2026-12-19, fixed the same hour; `pyproject.toml` now carries the pin). No run in this log was made in the broken state.

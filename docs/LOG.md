@@ -2,6 +2,11 @@
 
 Newest entry first. Each overnight check-in adds one entry: what was built, what was measured, what looks most worth doing next.
 
+Real-model runs are in [MAC_LOG.md](MAC_LOG.md), which has its own index. Entries here:
+
+- [2026-12-19, Inkling 2 Mini reader](#2026-12-19-inkling-2-mini-reader)
+- [2026-12-19, initial scaffold](#2026-12-19-initial-scaffold)
+
 ## Constraints of the build machine
 
 - 2 CPU cores, no GPU.
