@@ -5,9 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "looped-interp"
 version = "0.0.1"
+readme = "README.md"
 description = "Interpretability experiments on looped (recurrent-depth) language models"
 requires-python = ">=3.10"
-dependencies = ["torch>=2.2"]
+dependencies = ["torch>=2.2", "numpy"]
 
 [project.optional-dependencies]
 # The Ouro model card asks for transformers<4.56 and recommends 4.54.1.
@@ -16,6 +17,8 @@ dependencies = ["torch>=2.2"]
 ouro = ["transformers==4.54.1", "huggingface-hub>=0.34,<1.0", "accelerate", "datasets", "pyarrow"]
 # Inkling 2 Mini runs through MLX on Apple silicon. Keep it in its own environment.
 inkling = ["mlx", "mlx-vlm>=0.8.5", "pyarrow"]
+# scripts/make_figures.py
+figures = ["matplotlib>=3.7"]
 dev = ["pytest"]
 
 [tool.setuptools.packages.find]

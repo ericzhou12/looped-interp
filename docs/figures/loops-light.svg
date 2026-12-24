@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 676" width="1000" height="676" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif"><title>How Ouro and Inkling 2 Mini loop, and where each tool attaches</title><defs><marker id="h-line" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#818b98"/></marker><marker id="h-green" viewBox="0 0 8 8" refX="6.5" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#1a7f37"/></marker></defs>
+<text x="20" y="28" font-size="18" fill="#1f2328" text-anchor="start" font-weight="600">Ouro-1.4B: the state is carried round</text>
+<text x="980" y="28" font-size="14" fill="#59636e" text-anchor="end" font-weight="400">same 24 layers, 4 loops</text>
+<rect x="20" y="72" width="80" height="62" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="60.0" y="108.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="400">embed</text>
+<path d="M100 103H146" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<rect x="150" y="72" width="120" height="62" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="210.0" y="100.0" font-size="16" fill="#1f2328" text-anchor="middle" font-weight="600">loop 1</text>
+<text x="210.0" y="120.0" font-size="13" fill="#59636e" text-anchor="middle" font-weight="400">24 layers</text>
+<path d="M270 103H291" fill="none" stroke="#818b98" stroke-width="1.8"/>
+<path d="M317 103H336" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<path d="M305 115V178" fill="none" stroke="#1a7f37" stroke-width="1.8" stroke-dasharray="4 4" marker-end="url(#h-green)"/>
+<circle cx="305" cy="103" r="12" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="305" y="108" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="400">N</text>
+<rect x="269" y="182" width="72" height="28" rx="7" fill="#f6f8fa" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="305.0" y="201.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="400">token</text>
+<circle cx="269" cy="182" r="11" fill="#1a7f37"/><text x="269" y="187" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<rect x="340" y="72" width="120" height="62" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="400.0" y="100.0" font-size="16" fill="#1f2328" text-anchor="middle" font-weight="600">loop 2</text>
+<text x="400.0" y="120.0" font-size="13" fill="#59636e" text-anchor="middle" font-weight="400">24 layers</text>
+<path d="M460 103H481" fill="none" stroke="#818b98" stroke-width="1.8"/>
+<path d="M507 103H526" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<path d="M495 115V178" fill="none" stroke="#1a7f37" stroke-width="1.8" stroke-dasharray="4 4" marker-end="url(#h-green)"/>
+<circle cx="495" cy="103" r="12" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="495" y="108" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="400">N</text>
+<rect x="459" y="182" width="72" height="28" rx="7" fill="#f6f8fa" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="495.0" y="201.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="400">token</text>
+<circle cx="459" cy="182" r="11" fill="#1a7f37"/><text x="459" y="187" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<rect x="530" y="72" width="120" height="62" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="590.0" y="100.0" font-size="16" fill="#1f2328" text-anchor="middle" font-weight="600">loop 3</text>
+<text x="590.0" y="120.0" font-size="13" fill="#59636e" text-anchor="middle" font-weight="400">24 layers</text>
+<path d="M650 103H671" fill="none" stroke="#818b98" stroke-width="1.8"/>
+<path d="M697 103H716" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<path d="M685 115V178" fill="none" stroke="#1a7f37" stroke-width="1.8" stroke-dasharray="4 4" marker-end="url(#h-green)"/>
+<circle cx="685" cy="103" r="12" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="685" y="108" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="400">N</text>
+<rect x="649" y="182" width="72" height="28" rx="7" fill="#f6f8fa" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="685.0" y="201.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="400">token</text>
+<circle cx="649" cy="182" r="11" fill="#1a7f37"/><text x="649" y="187" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<rect x="720" y="72" width="120" height="62" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="780.0" y="100.0" font-size="16" fill="#1f2328" text-anchor="middle" font-weight="600">loop 4</text>
+<text x="780.0" y="120.0" font-size="13" fill="#59636e" text-anchor="middle" font-weight="400">24 layers</text>
+<path d="M840 103H856" fill="none" stroke="#818b98" stroke-width="1.8"/>
+<path d="M882 103H896" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<path d="M870 115V178" fill="none" stroke="#1a7f37" stroke-width="1.8" stroke-dasharray="4 4" marker-end="url(#h-green)"/>
+<circle cx="870" cy="103" r="12" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="870" y="108" font-size="13" fill="#1f2328" text-anchor="middle" font-weight="400">N</text>
+<rect x="834" y="182" width="72" height="28" rx="7" fill="#f6f8fa" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="870.0" y="201.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="400">token</text>
+<circle cx="834" cy="182" r="11" fill="#1a7f37"/><text x="834" y="187" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<rect x="900" y="72" width="80" height="62" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="940.0" y="108.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="400">head</text>
+<circle cx="125" cy="82" r="11" fill="#0969da"/><text x="125" y="87" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+<circle cx="281" cy="78" r="11" fill="#0969da"/><text x="281" y="83" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+<circle cx="471" cy="78" r="11" fill="#bc4c00"/><text x="471" y="83" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+<path d="M342 144V152H458V144" fill="none" stroke="#8250df" stroke-width="1.8"/>
+<text x="411" y="172" font-size="13" fill="#59636e" text-anchor="middle" font-weight="400">out − in</text>
+<circle cx="369" cy="168" r="11" fill="#8250df"/><text x="369" y="173" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+<path d="M20 244H980" stroke="#818b98" stroke-width="1" opacity=".45"/>
+<text x="20" y="280" font-size="18" fill="#1f2328" text-anchor="start" font-weight="600">Inkling 2 Mini: every pass restarts, and only a message gets through</text>
+<text x="980" y="280" font-size="14" fill="#59636e" text-anchor="end" font-weight="400">same 12 core layers, 3 passes</text>
+<rect x="20" y="346" width="100" height="66" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="70.0" y="376.0" font-size="16" fill="#1f2328" text-anchor="middle" font-weight="600">prelude</text>
+<text x="70.0" y="396.0" font-size="13" fill="#59636e" text-anchor="middle" font-weight="400">layers 0–5</text>
+<path d="M70 346V320H745" fill="none" stroke="#818b98" stroke-width="1.8"/>
+<path d="M265 320V342" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<rect x="190" y="346" width="150" height="66" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="265.0" y="376.0" font-size="16" fill="#1f2328" text-anchor="middle" font-weight="600">pass 1</text>
+<text x="265.0" y="396.0" font-size="13" fill="#59636e" text-anchor="middle" font-weight="400">layers 6–17</text>
+<path d="M340 366H354" fill="none" stroke="#1a7f37" stroke-width="1.8" stroke-dasharray="4 4"/>
+<rect x="354" y="352" width="58" height="28" rx="7" fill="#f6f8fa" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="383.0" y="371.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="400">exit</text>
+<circle cx="354" cy="352" r="11" fill="#1a7f37"/><text x="354" y="357" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<path d="M315 412V456H343" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<rect x="347" y="436" width="76" height="40" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="385.0" y="461.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="400">message</text>
+<circle cx="367" cy="430" r="11" fill="#0969da"/><text x="367" y="435" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+<circle cx="403" cy="430" r="11" fill="#bc4c00"/><text x="403" y="435" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+<path d="M423 456H455V416" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<circle cx="455" cy="456" r="11" fill="#59636e"/><text x="455" y="461" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">5</text>
+<path d="M505 320V342" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<rect x="430" y="346" width="150" height="66" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="505.0" y="376.0" font-size="16" fill="#1f2328" text-anchor="middle" font-weight="600">pass 2</text>
+<text x="505.0" y="396.0" font-size="13" fill="#59636e" text-anchor="middle" font-weight="400">layers 6–17</text>
+<path d="M580 366H594" fill="none" stroke="#1a7f37" stroke-width="1.8" stroke-dasharray="4 4"/>
+<rect x="594" y="352" width="58" height="28" rx="7" fill="#f6f8fa" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="623.0" y="371.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="400">exit</text>
+<circle cx="594" cy="352" r="11" fill="#1a7f37"/><text x="594" y="357" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<path d="M555 412V456H583" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<rect x="587" y="436" width="76" height="40" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="625.0" y="461.0" font-size="15" fill="#1f2328" text-anchor="middle" font-weight="400">message</text>
+<circle cx="607" cy="430" r="11" fill="#0969da"/><text x="607" y="435" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+<circle cx="643" cy="430" r="11" fill="#bc4c00"/><text x="643" y="435" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+<path d="M663 456H695V416" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<circle cx="695" cy="456" r="11" fill="#59636e"/><text x="695" y="461" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">5</text>
+<path d="M745 320V342" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<rect x="670" y="346" width="150" height="66" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="745.0" y="376.0" font-size="16" fill="#1f2328" text-anchor="middle" font-weight="600">pass 3</text>
+<text x="745.0" y="396.0" font-size="13" fill="#59636e" text-anchor="middle" font-weight="400">layers 6–17</text>
+<path d="M820 379.0H876" fill="none" stroke="#818b98" stroke-width="1.8" marker-end="url(#h-line)"/>
+<rect x="880" y="346" width="100" height="66" rx="7" fill="#f6f8fa" stroke="#818b98" stroke-width="1.5"/>
+<text x="930.0" y="376.0" font-size="16" fill="#1f2328" text-anchor="middle" font-weight="600">coda</text>
+<text x="930.0" y="396.0" font-size="13" fill="#59636e" text-anchor="middle" font-weight="400">layers 18–23</text>
+<path d="M20 506H980" stroke="#818b98" stroke-width="1" opacity=".45"/>
+<circle cx="32" cy="534" r="11" fill="#0969da"/><text x="32" y="539" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+<text x="54" y="539" font-size="15" fill="#1f2328" text-anchor="start" font-weight="600">Tap</text>
+<text x="150" y="539" font-size="15" fill="#59636e" text-anchor="start" font-weight="400">read the state at each loop boundary, or the message between passes</text>
+<circle cx="32" cy="563" r="11" fill="#1a7f37"/><text x="32" y="568" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<text x="54" y="568" font-size="15" fill="#1f2328" text-anchor="start" font-weight="600">Lens / exit</text>
+<text x="150" y="568" font-size="15" fill="#59636e" text-anchor="start" font-weight="400">decode every loop with the model's own head; stop after any pass and run the coda</text>
+<circle cx="32" cy="592" r="11" fill="#8250df"/><text x="32" y="597" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+<text x="54" y="597" font-size="15" fill="#1f2328" text-anchor="start" font-weight="600">SAE</text>
+<text x="150" y="597" font-size="15" fill="#59636e" text-anchor="start" font-weight="400">sparse dictionary on what a loop writes: its output minus its input</text>
+<circle cx="32" cy="621" r="11" fill="#bc4c00"/><text x="32" y="626" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+<text x="54" y="626" font-size="15" fill="#1f2328" text-anchor="start" font-weight="600">Edit</text>
+<text x="150" y="626" font-size="15" fill="#59636e" text-anchor="start" font-weight="400">change a loop's output or the message, then measure what the next loop does with it</text>
+<circle cx="32" cy="650" r="11" fill="#59636e"/><text x="32" y="655" font-size="14" font-weight="700" fill="#ffffff" text-anchor="middle">5</text>
+<text x="54" y="655" font-size="15" fill="#1f2328" text-anchor="start" font-weight="600">Gates</text>
+<text x="150" y="655" font-size="15" fill="#59636e" text-anchor="start" font-weight="400">record or replay the learned gates that blend the message in</text>
+</svg>
